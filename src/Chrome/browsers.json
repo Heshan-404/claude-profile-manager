@@ -1,0 +1,5 @@
+{
+  "chrome": { "name": "Chrome", "folder": "Google\\Chrome", "program": "chrome.exe" },
+  "brave": { "name": "Brave", "folder": "BraveSoftware\\Brave-Browser", "program": "brave.exe" },
+  "edge": { "name": "Edge", "folder": "Microsoft\\Edge", "program": "msedge.exe" }
+}

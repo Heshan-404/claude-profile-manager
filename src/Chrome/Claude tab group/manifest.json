@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Claude tab group",
+  "version": "1.0",
+  "description": "Keeps the tabs that Claude opens together in one tab group with a name. It cannot read your pages. Part of Claude Profile Manager.",
+  "minimum_chrome_version": "121",
+  "icons": { "128": "icon.png" },
+  "permissions": [
+    "tabGroups"
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqPSuQ9Yoquz8knxH4qJlgLrWD/5R7l9QhoakXrdGXT/DnquEDNkwEPCKT7gznDJ9ERnEKU/UrW/W+gB/i2ERGc7jiEmXmJrVG6rd+INH6Y054PGdafaocb1j3eggopuojR7kteETya8KUznRpgS9iNvU8hFLuxvDBorAbmoiKrUGPDP6yvau4XfRFEfNGcBvcTvYQJd/HpVlz0c2kB80ASouJ7CuHEf4o2jlElegyimMWntGTWxU68WL86HAb8a9Ez7w8R+KexpA5mvSSYmxSQacbLDJZwIymjl7imBkVE2RWU8FBv7i504Z45MfJKwIxCrG3lMIvScOEqVrzvey8QIDAQAB"
+}

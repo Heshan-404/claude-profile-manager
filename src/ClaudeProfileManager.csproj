@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Builds with the MSBuild that is part of Windows; no other tools are needed. See build.cmd. -->
+<Project ToolsVersion="4.0" DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Platform>AnyCPU</Platform>
+    <Prefer32Bit>false</Prefer32Bit>
+    <OutputType>WinExe</OutputType>
+    <RootNamespace>ClaudeProfileManager</RootNamespace>
+    <AssemblyName>ClaudeProfileManager</AssemblyName>
+    <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
+    <ProjectTypeGuids>{60dc8134-eba5-43b8-bcc9-bb4bc16c2548};{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}</ProjectTypeGuids>
+    <StartupObject>ClaudeProfileManager.Program</StartupObject>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <WarningLevel>4</WarningLevel>
+    <DebugType>none</DebugType>
+    <Optimize>true</Optimize>
+    <OutputPath>..\obj\$(Configuration)\bin\</OutputPath>
+    <BaseIntermediateOutputPath>..\obj\$(Configuration)\</BaseIntermediateOutputPath>
+    <IntermediateOutputPath>..\obj\$(Configuration)\tmp\</IntermediateOutputPath>
+    <DefineConstants Condition="'$(Configuration)' == 'Dev'">DEVTOOLS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System"/><Reference Include="System.Core"/><Reference Include="System.Drawing"/><Reference Include="System.Xaml"/><Reference Include="System.Xml"/>
+    <Reference Include="System.Runtime.Serialization"/><Reference Include="WindowsBase"/><Reference Include="PresentationCore"/><Reference Include="PresentationFramework"/>
+  </ItemGroup>
+  <ItemGroup>
+    <Page Include="UI\App.xaml"/><Page Include="UI\Styles.xaml"/><Page Include="UI\MainWindow.xaml"/><Page Include="UI\ImportPage.xaml"/><Page Include="UI\ChromePage.xaml"/><Page Include="UI\LinkWindow.xaml"/><Page Include="UI\SetupWindow.xaml"/>
+    <Resource Include="app.ico"/>
+    <EmbeddedResource Include="Chrome\*.*"><LogicalName>chrome/%(Filename)%(Extension)</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Claude\my-browser.md"><LogicalName>claude/my-browser.md</LogicalName></EmbeddedResource>
+    <EmbeddedResource Include="Chrome\Claude tab group\*.*"><LogicalName>chrome/Claude tab group\%(Filename)%(Extension)</LogicalName></EmbeddedResource>
+    <Compile Include="Program.cs;Properties\*.cs;Core\*.cs;UI\*.cs"/>
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets"/>
+</Project>

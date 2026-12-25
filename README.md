@@ -31,14 +31,15 @@ A chat of the Code tab can be in two profiles. Click **Import chats**, choose fr
 <img src="guide/import.png" width="340" alt="The list of chats, three of them ticked">
 
 - It is one chat in both profiles: new messages appear in both by themselves.
+- Sub-sessions go along with their main chat. Open the arrow in its row to leave some out.
 - A message uses the account of the profile you send it from.
 - Write in one profile at a time.
 
 ## Let Claude use your own browser
 
-Claude Code can work in your own Chrome, Brave or Edge, signed in to your websites, from every profile. You can watch it, and your other tabs stay private.
+Claude Code can work in your own Chrome, Brave or Edge, signed in to your websites, from every profile. You can watch it, and your other tabs stay private. A little ghost shows where Claude works: it flies to what Claude clicks, floats beside the text that Claude writes, and sleeps in the corner when there is nothing to do. It is only for you: Claude never waits for it, and its own pictures of the page never contain it.
 
-<img src="guide/browser.png" width="720" alt="A browser with a tab group named Claude. In one of its tabs Claude fills in a form: the page has an orange frame, a label says Claude is working, and Claude's cursor is on the button">
+<img src="guide/browser.png" width="720" alt="A browser with a tab group named Claude. In one of its tabs Claude fills in a form, and a small orange ghost floats beside the button that Claude is about to press">
 
 1. Install [Node.js](https://nodejs.org/en/download) (22.12 or newer) if you don't have it.
 2. In the manager, open the settings menu (the gear), choose **Use my browser** and pick a browser profile for each Claude profile.
@@ -53,7 +54,8 @@ Claude Code can work in your own Chrome, Brave or Edge, signed in to your websit
 
 - Claude sees only the tabs it opens itself. What it does there happens under your name, so it is told to ask before it sends, buys or deletes something.
 - It uses Google's free connector, which is downloaded the first time (2.4 MB).
-- To save your usage, Claude gets a page as a short text of about 3,000 tokens at most, and asks for more only where it needs it. A picture costs about 1,100.
+- To save your usage, Claude does several steps at once and then reads only what changed. In our test (fill in and save two orders) it needed 5 calls instead of 21, for about a third of the usage. If the page is not as Claude expected, it stops and looks again.
+- For longer browser jobs Claude can use a small helper, *my-browser*, which the manager adds to Claude Code. The helper reads the pages in a small chat of its own, and your chat gets only the result.
 - If Chrome was closed while Claude's tabs were open, it keeps the group in the bookmarks bar. Right-click it there to delete it.
 
 ## Updates
@@ -65,3 +67,7 @@ A message tells you when there is a new version. Click **Update**, or switch on 
 - It starts the Claude app that is already installed and does not change it.
 - It keeps your extra profiles in `%USERPROFILE%\.claude-profiles`. Removing the program (Windows Settings, Apps) keeps them, unless you choose otherwise.
 - It looks for new versions on this page. It sends nothing about you, your accounts or your chats.
+
+## Source code
+
+The whole program is in [src](src): the Windows program in C#, the small programs for the browser in JavaScript. `build.cmd` builds it with what is part of Windows. How it works is written in [docs/DEVELOPING.md](docs/DEVELOPING.md).

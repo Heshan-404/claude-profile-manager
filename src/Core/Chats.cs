@@ -18,6 +18,8 @@ namespace ClaudeProfileManager.Core
         public string[] Earlier;
         public DateTime Used, Focused;
         public bool Archived;
+        /// <summary>Claude has set itself a timer in this chat. It lives as long as the chat's process.</summary>
+        public bool HasTimer;
     }
 
     /// <summary>Reads which Code chats a profile has. It only reads; Claude is the only one that changes its list.</summary>
@@ -88,8 +90,8 @@ namespace ClaudeProfileManager.Core
             int n = ReadFile(file);
             if (n < 0) return null;
             Dictionary<string, string> f = Json.Fields(buffer, 0, n, "sessionId", "cliSessionId", "title", "cwd", "originCwd", "lastActivityAt", "lastFocusedAt", "createdAt", "isArchived", "priorCliSessionIds",
-                "spawnedFrom", "forkedFromSessionId", "displayParentSessionId", "lineageDetached");
-            string session = Json.Text(f, "cliSessionId"), earlier;
+                "spawnedFrom", "forkedFromSessionId", "displayParentSessionId", "lineageDetached", "cronJobsMade");
+            string session = Json.Text(f, "cliSessionId"), earlier, timers;
             if (session == null || !Id.IsMatch(session)) return null; // a chat without a single message
             if (!f.TryGetValue("priorCliSessionIds", out earlier)) earlier = "";
             DateTime used = Json.Time(f, "lastActivityAt");
@@ -104,7 +106,8 @@ namespace ClaudeProfileManager.Core
                 Earlier = IdInList.Matches(earlier).Cast<Match>().Select(m => m.Groups[1].Value).ToArray(),
                 Used = used == DateTime.MinValue ? Json.Time(f, "createdAt") : used,
                 Focused = Json.Time(f, "lastFocusedAt"),
-                Archived = Json.True(f, "isArchived")
+                Archived = Json.True(f, "isArchived"),
+                HasTimer = f.TryGetValue("cronJobsMade", out timers) && timers.Contains("\"id\"")
             };
         }
 

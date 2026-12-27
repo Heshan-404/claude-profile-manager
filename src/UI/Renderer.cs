@@ -61,6 +61,7 @@ namespace ClaudeProfileManager.UI
                 tip("Result", "The update could not be downloaded. Check your internet connection and try again.", "Try again", true); Pump(150); Shot(w, "tip-again-" + t);
                 tip("Result", "Updated to " + Program.Version + ". " + Program.News, null, true); Pump(150); Shot(w, "tip-updated-" + t);
                 tip("LinkSetup", "Google sign-in in an extra profile needs one Windows setting.", "Set up", true); Pump(150); Shot(w, "tip-link-" + t);
+                tip("Places", "4 imported sub-sessions go under their main chat when Profile 2 restarts.", "Restart", true); Pump(150); Shot(w, "tip-places-" + t);
                 tip("Progress", "Letting Windows finish the update…", null, false); Pump(500); Shot(w, "tip-progress-" + t);
                 tip("None", null, null, false);
                 Call(w, "ShowEdit", new object[] { null }); Pump(500); Shot(w, "new-" + t);
@@ -117,17 +118,23 @@ namespace ClaudeProfileManager.UI
             by("Map with all").Chosen = false; Pump(150); Shot(w, "import-family-some-" + t);
             by("Map with all").Chosen = true;
             by("Zoom with").Change(new ImportChoice { Chat = by("Zoom with").Chat, State = ImportChoice.Kind.Busy, Parent = by("Zoom with").Choice.Parent }, "Profile 2"); Call(page, "ShowTexts"); Pump(150); Shot(w, "import-family-busy-" + t);
-            Call(page, "Say", Finish(page, 1, 3), false); Pump(150); Shot(w, "import-family-done-busy-" + t);
+            Call(page, "Say", Finish(page, 1, 3, true), false); Pump(150); Shot(w, "import-family-done-busy-" + t);
             foreach (ChatRow r in chats) r.Chosen = false;
             Call(page, "OpenFamily", gallery, false); Call(page, "OpenFamily", mails, true); up(mails);
             mails.Toggle(); Pump(150); Shot(w, "import-family-new-" + t);
-            Call(page, "Say", Finish(page, 0, 4), false); Pump(150); Shot(w, "import-family-done-" + t);
+            Set(page, "atWork", 2); Call(page, "ShowTexts"); Pump(150); Shot(w, "import-family-works-" + t);
+            Call(page, "Say", Finish(page, 0, 4, true), false); Pump(150); Shot(w, "import-family-done-" + t);
+            foreach (ChatRow r in chats) r.Chosen = false;
+            Set(page, "waiting", 4); Call(page, "Say", Finish(page, 0, 4, false), false); Pump(150); Shot(w, "import-family-waits-" + t);
+            Call(page, "Say", Finish(page, 1, 3, false), false); Pump(150); Shot(w, "import-family-waits-busy-" + t);
+            Set(page, "sure", true); Call(page, "Say", "Claude is working in 2 chats of Profile 2. A restart stops it.", false); Pump(150); Shot(w, "import-family-sure-" + t);
+            Set(page, "sure", false); Set(page, "waiting", 0); Set(page, "atWork", 0); Set(page, "message", null);
             Get<TextBox>(page, "Search").Text = "refund"; Pump(150); Shot(w, "import-family-search-" + t);
             Get<TextBox>(page, "Search").Text = ""; Pump(100);
             foreach (ChatRow r in chats) r.Chosen = false;
         }
 
-        private static string Finish(ImportPage page, int left, int under) { return (string)page.GetType().GetMethod("Finished", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(page, new object[] { left, under }); }
+        private static string Finish(ImportPage page, int left, int under, bool placed) { return (string)page.GetType().GetMethod("Finished", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(page, new object[] { left, under, placed, false }); }
 
         private static void Chrome(MainWindow w, string t)
         {

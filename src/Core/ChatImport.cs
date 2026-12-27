@@ -117,7 +117,7 @@ namespace ClaudeProfileManager.Core
                     left.Remove(p.Session);
                     string file = Transcript.Find(p.Session);
                     Chat chat = all.FirstOrDefault(c => string.Equals(c.Session, p.Session, StringComparison.OrdinalIgnoreCase));
-                    if (!p.Idle || file == null || chat == null || Transcript.LastMessage(file) > p.Started || ChatSync.IsOnScreen(open, chat, all)) continue; // in use
+                    if (!p.Idle || file == null || chat == null || p.WasUsed || ChatSync.IsOnScreen(open, chat, all)) continue;
                     Log.Write("Import: ended an unused process in " + to.Id + " (" + p.Pid + "): " + p.End());
                 }
             }

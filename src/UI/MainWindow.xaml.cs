@@ -31,7 +31,7 @@ namespace ClaudeProfileManager.UI
         private int ticks;
 
         // The one message above the list. A message about something that just happened goes before a standing tip.
-        private enum Tip { None, Progress, Result, Confirm, Update, Newer, LinkSetup, LinkWait }
+        private enum Tip { None, Progress, Result, Confirm, Update, Newer, Places, LinkSetup, LinkWait }
         private Tip tip;
         private string result;
         private double stays; // for how many seconds more; a problem stays until it is closed
@@ -40,6 +40,7 @@ namespace ClaudeProfileManager.UI
         private Point pointer;
         private DateTime moved; // when the pointer moved last
         private string linkWaiting; // what to press in Windows' own window, while the user is there
+        private readonly Dictionary<string, int> dismissed = new Dictionary<string, int>(); // for how many waiting sub-sessions of a profile the tip was closed
 
         // The page for a new or changed profile.
         private Profile editing;
@@ -170,7 +171,11 @@ namespace ClaudeProfileManager.UI
             public bool LinksHere;
             public Dictionary<string, RunningClaude> Open = new Dictionary<string, RunningClaude>();
             public Dictionary<uint, long> Memory = new Dictionary<uint, long>();
+            /// <summary>For each open profile: how many imported sub-sessions go under their main chat when it restarts.</summary>
+            public Dictionary<string, int> Waits = new Dictionary<string, int>();
         }
+
+        private static readonly ChatReader chats = new ChatReader();
 
         private static State ReadState(ProfileStore store, bool memory)
         {
@@ -182,6 +187,12 @@ namespace ClaudeProfileManager.UI
                 if (p != null) s.Open[p.Id] = r;
             }
             if (memory) s.Memory = RunningClaude.MemoryUse(s.Open.Values.Select(r => r.Pid));
+            if (SubSessions.Any)
+                foreach (KeyValuePair<string, RunningClaude> o in s.Open)
+                {
+                    int n = SubSessions.Ready(store.Find(o.Key), chats.Read(o.Value.Folder));
+                    if (n > 0) s.Waits[o.Key] = n;
+                }
             // An extra profile that was opened some other way still gets its own taskbar button.
             if (s.Open.Keys.Any(id => id != Profile.MainId) && !Watcher.IsRunning) Watcher.Ensure();
             return s;
@@ -257,9 +268,24 @@ namespace ClaudeProfileManager.UI
             }
             else if (last != null && last.Waiting != null) SetTip(Tip.Update, "Claude " + last.Waiting + " is downloaded. Windows installs it once every profile is closed.", "Restart all", false);
             else if (oldOnes) SetTip(Tip.Update, "Claude " + claude.Version + " is installed. Restart to use it in every profile.", "Restart all", false);
+            else if (Waiting != null)
+            {
+                int n = last.Waits[Waiting.Profile.Id];
+                SetTip(Tip.Places, (n == 1 ? "An imported sub-session goes under its main chat when " : n + " imported sub-sessions go under their main chat when ") + Waiting.Name + " restarts.", "Restart", true);
+            }
             else if (last != null && !last.LinksHere && rows.Count > 1 && !store.Settings.HideLinkTip && Setup.IsInstalledCopy)
                 SetTip(Tip.LinkSetup, "Google sign-in in an extra profile needs one Windows setting.", "Set up", true);
             else SetTip(Tip.None, null, null, false);
+        }
+
+        /// <summary>The first open profile with imported sub-sessions that wait for its next start, unless that tip was closed.</summary>
+        private ProfileRow Waiting
+        {
+            get
+            {
+                int n, seen;
+                return last == null ? null : rows.FirstOrDefault(r => !r.IsBusy && r.Question == null && last.Waits.TryGetValue(r.Profile.Id, out n) && !(dismissed.TryGetValue(r.Profile.Id, out seen) && n <= seen));
+            }
         }
 
         /// <summary>Share: how much of a download is there, from 0 to 1. Without it, a small moving line says that something is going on.</summary>
@@ -371,6 +397,7 @@ namespace ClaudeProfileManager.UI
                 case Tip.Confirm: RestartAll(); break;
                 case Tip.Newer: UpdateNow(); break;
                 case Tip.Result: UpdateNow(); break; // "Try again"
+                case Tip.Places: if (Waiting != null) AskRestart(Waiting); break;
                 case Tip.LinkSetup: SetUpLinks(); break;
             }
         }
@@ -378,6 +405,7 @@ namespace ClaudeProfileManager.UI
         private void NoticeClose_Click(object sender, RoutedEventArgs e)
         {
             if (tip == Tip.LinkSetup) { store.Settings.HideLinkTip = true; store.Save(); }
+            if (tip == Tip.Places && Waiting != null) dismissed[Waiting.Profile.Id] = last.Waits[Waiting.Profile.Id];
             result = null;
             linkWaiting = null;
             tip = Tip.None;
@@ -511,6 +539,33 @@ namespace ClaudeProfileManager.UI
             row.Done();
             if (problem != null) row.Problem(problem);
             End(problem == null);
+            await Refresh();
+        }
+
+        /// <summary>Only a start gives imported sub-sessions their place under their main chat. It is asked first when that would stop something.</summary>
+        private async void AskRestart(ProfileRow row)
+        {
+            RunningClaude r;
+            if (last == null || !last.Open.TryGetValue(row.Profile.Id, out r)) return;
+            int n = await Task.Run(() => CodeProcess.AtWork(r.Folder, new ChatReader().Read(r.Folder)));
+            if (n > 0) { Grow(); row.Ask("Claude is working in " + (n == 1 ? "a chat" : n + " chats") + " here. A restart stops it.", "Restart anyway", () => RestartRow(row)); ShowTip(); }
+            else RestartRow(row);
+        }
+
+        private async void RestartRow(ProfileRow row)
+        {
+            if (row.IsBusy || claude == null || restarting) return;
+            row.Working("Restarting…");
+            ShowTip();
+            ProfileStore copy = store.Snapshot();
+            ClaudeInstall c = claude;
+            Begin();
+            string problem = await Task.Run(() => ProfileRunner.Restart(c, copy, row.Profile));
+            row.Done();
+            if (problem != null) row.Problem(problem);
+            else Good("Done. The imported sub-sessions of " + row.Name + " stand under their main chat.");
+            End(problem == null);
+            ticks = 0;
             await Refresh();
         }
 

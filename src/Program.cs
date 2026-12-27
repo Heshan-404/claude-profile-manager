@@ -9,9 +9,9 @@ namespace ClaudeProfileManager
     internal static class Program
     {
         public const string Name = "Claude Profile Manager";
-        public const string Version = "1.6.0";
+        public const string Version = "1.6.2";
         /// <summary>What this version brings, in one short sentence. The window says it once after an update.</summary>
-        public const string News = "Browser jobs cost far fewer tokens, a little ghost shows what Claude does there, and sub-sessions come along with their chat.";
+        public const string News = "Imported sub-sessions stand under their main chat right after the import.";
         public const string AppId = "ClaudeProfileManager";
 
 #if DEVTOOLS

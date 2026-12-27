@@ -33,6 +33,9 @@ namespace ClaudeProfileManager.UI
         private ChatRow lastImported;
         private string message;  // what just happened; stays until something else is chosen
         private bool messageIsBad;
+        private int waiting; // imported sub-sessions that go under their main chat when the profile to import into starts again
+        private int atWork;  // in how many chats Claude is working there
+        private bool sure;   // somebody read that a restart stops that work
         private List<ChatRow> openBefore; // while something is searched: the main chats whose sub-sessions were shown before
 
         internal event Action Back;
@@ -75,6 +78,8 @@ namespace ClaudeProfileManager.UI
             loaded = false;
             message = null;
             lastImported = null;
+            waiting = atWork = 0;
+            sure = false;
             notSignedIn = null;
             Fill(FromButton, from, "Import from ");
             Fill(ToButton, to, "Import into ");
@@ -123,6 +128,7 @@ namespace ClaudeProfileManager.UI
             Profile f = from, t = to;
             ProfileStore copy = store.Snapshot();
             bool toReady = false;
+            int ready = 0, work = 0;
             List<ImportChoice> choices = null;
             try
             {
@@ -130,8 +136,12 @@ namespace ClaudeProfileManager.UI
                 {
                     lock (reader)
                     {
-                        string target = ProfileStore.DataFolder(t, RunningClaude.Of(copy, t));
+                        RunningClaude open = RunningClaude.Of(copy, t);
+                        string target = ProfileStore.DataFolder(t, open);
                         toReady = ChatImport.SignedIn(reader, target);
+                        List<Chat> there = target == null ? null : reader.Read(target);
+                        ready = SubSessions.Ready(t, there);
+                        if (open != null) work = CodeProcess.AtWork(open.Folder, there);
                         return ChatImport.Choices(reader, ProfileStore.DataFolder(f, RunningClaude.Of(copy, f)), target);
                     }
                 });
@@ -142,6 +152,10 @@ namespace ClaudeProfileManager.UI
             if (f != from || t != to) { Read(); return; }
             if (Working) return;
             loaded = true;
+            if (waiting > 0 && ready == 0 && message != null && !messageIsBad) message = "Done. " + Placed(waiting); // it was restarted some other way
+            waiting = ready;
+            atWork = work;
+            if (sure && work == 0) { sure = false; message = null; }
             notSignedIn = choices == null ? f : !toReady ? t : null;
             Show(notSignedIn == null ? choices : new List<ImportChoice>());
             ShowTexts();
@@ -159,7 +173,7 @@ namespace ClaudeProfileManager.UI
                 if (!have.TryGetValue(c.Chat.Session, out row))
                 {
                     row = new ChatRow(c, to.Name);
-                    row.ChosenChanged += () => { if (!Working) { message = null; ShowTexts(); } };
+                    row.ChosenChanged += () => { if (!Working) { message = null; sure = false; ShowTexts(); } };
                     place[row] = -1;
                 }
                 else if (row.Choice.State != c.State || row.Chat != c.Chat) row.Change(c, to.Name);
@@ -219,15 +233,40 @@ namespace ClaudeProfileManager.UI
         /// <summary>How many sub-sessions of the ticked chats cannot go yet.</summary>
         private int Left { get { return rows.Count(r => r.IsBusy && r.Heads.Any(h => h.Box == true)); } }
 
-        private static string Stays(int n) { return ChatRow.Counted(n) + (n == 1 ? " stays for now, because Claude is working in it." : " stay for now, because Claude is working in them."); }
-
-        /// <summary>What to know after an import of which so many sub-sessions stayed and so many have their main chat over there.</summary>
-        private string Finished(int left, int under)
+        private static string Stays(int n, bool main = false)
         {
-            string text = "Done. " + (left > 0 ? Stays(left) : under > 0 ? "Write in one profile at a time." : "Write in one profile at a time, and let Claude finish before you switch.");
-            if (under == 0) return text;
-            return text + (left > 0 ? under == 1 ? " The other one stands under its" : " The others stand under their" : under == 1 ? " The sub-session stands under its" : " The sub-sessions stand under their")
-                + " main chat after the next start of " + to.Name + ".";
+            return (main ? n == 1 ? "1 chat" : n + " chats" : ChatRow.Counted(n)) + (n == 1 ? " stays for now, because Claude is working in it." : " stay for now, because Claude is working in them.");
+        }
+
+        /// <summary>Said before the import, when chosen sub-sessions will have their main chat over there. Only a start gives them their place.</summary>
+        private string Moves
+        {
+            get
+            {
+                int n = rows.Count(r => r.Chosen && r.Heads.Any(h => h.IsShared || h.Chosen));
+                if (n == 0) return null;
+                return atWork == 0 ? to.Name + " restarts once at the end, to put the " + (n == 1 ? "sub-session under its main chat." : "sub-sessions under their main chat.")
+                    : When(n, "the ");
+            }
+        }
+
+        private string When(int n, string which) { return "When " + to.Name + " restarts, " + which + (n == 1 ? "sub-session goes under its main chat." : "sub-sessions go under their main chat."); }
+
+        private static string Placed(int n, bool others = false)
+        {
+            return "The " + (others ? n == 1 ? "other one stands under its" : "others stand under their" : n == 1 ? "sub-session stands under its" : n + " sub-sessions stand under their") + " main chat.";
+        }
+
+        /// <summary>
+        /// What to know after an import: how many sub-sessions stayed, how many have their main chat over there, and whether they
+        /// stand under it already.
+        /// </summary>
+        private string Finished(int left, int under, bool placed, bool main = false)
+        {
+            string stays = left > 0 ? Stays(left, main) : null;
+            if (under == 0) return "Done. " + (stays ?? "Write in one profile at a time, and let Claude finish before you switch.");
+            if (placed) return "Done. " + (stays == null ? Placed(under) + " Write in one profile at a time." : stays + " " + Placed(under, true));
+            return "Done. " + (stays == null ? When(under, under == 1 ? "the " : "the " + under + " ") : stays + " " + When(under, "the other "));
         }
 
         private void ShowTexts()
@@ -250,14 +289,16 @@ namespace ClaudeProfileManager.UI
             EmptyButton.Visibility = button == null ? Visibility.Collapsed : Visibility.Visible;
 
             int left = Left;
-            string note = message ?? (left > 0 ? Stays(left)
+            bool restart = !Working && n == 0 && waiting > 0;
+            string first = left > 0 ? Stays(left) : null, then = Moves;
+            string note = message ?? (first != null || then != null ? (first + " " + then).Trim() : restart ? When(waiting, waiting == 1 ? "an imported " : waiting + " imported ")
                 : loaded || rows.Count > 0 ? "An imported chat is one chat in both profiles. Each message uses the account you send it from." : "Reading the chats of " + from.Name + "\u2026");
             if (Note.Text != note) Note.Text = note;
             Note.SetResourceReference(TextBlock.ForegroundProperty, message == null || Working ? "Muted" : messageIsBad ? "Danger" : "Text");
 
-            bool show = !Working && n == 0 && lastImported != null && message != null;
-            GoButton.Content = show ? "Show " + to.Name : n == 0 ? "Import" : n == 1 ? "Import 1 chat" : "Import " + n + " chats";
-            GoButton.IsEnabled = show || n > 0;
+            bool show = !restart && !Working && n == 0 && lastImported != null && message != null;
+            GoButton.Content = restart ? sure ? "Restart anyway" : "Restart " + to.Name : show ? "Show " + to.Name : n == 0 ? "Import" : n == 1 ? "Import 1 chat" : "Import " + n + " chats";
+            GoButton.IsEnabled = restart || show || n > 0;
             GoButton.Visibility = Working ? Visibility.Hidden : Visibility.Visible;
             FromButton.IsEnabled = ToButton.IsEnabled = SwapButton.IsEnabled = BackButton.IsEnabled = List.IsEnabled = !Working;
             MovingLine.Set(Moving, Working, ActualWidth - 60);
@@ -275,7 +316,7 @@ namespace ClaudeProfileManager.UI
         private async void Go_Click(object sender, RoutedEventArgs e)
         {
             List<ChatRow> chosen = Selected;
-            if (chosen.Count == 0) { if (lastImported != null) Show(lastImported); return; }
+            if (chosen.Count == 0) { if (waiting > 0) AskRestart(); else if (lastImported != null) Show(lastImported); return; }
 
             Working = true;
             Began();
@@ -284,8 +325,10 @@ namespace ClaudeProfileManager.UI
             Profile target = to;
             var failed = new List<ChatRow>();
             var imported = new List<string>();
-            int done = 0, left = Left, under = 0;
+            int done = 0, all = chosen.Count, left = Left, under = 0;
             string problem = null;
+            bool placed = false;
+            var busy = new List<ChatRow>();
             try
             {
                 Say("Getting " + target.Name + " ready\u2026", false);
@@ -297,17 +340,22 @@ namespace ClaudeProfileManager.UI
                     return ProfileRunner.Open(c, copy, target, null);
                 });
                 if (problem != null) return;
-                foreach (ChatRow row in chosen)
+                // Claude takes no chat in which it is working. One that became busy since it was ticked gets a second chance at the end.
+                for (int i = 0; i < chosen.Count; i++)
                 {
-                    Say(chosen.Count == 1 ? "Importing\u2026" : "Importing " + (done + failed.Count + 1) + " of " + chosen.Count + "\u2026", false);
+                    ChatRow row = chosen[i];
+                    Say(all == 1 ? "Importing\u2026" : "Importing " + (done + failed.Count + 1) + " of " + all + "\u2026", false);
                     int patience = justOpened && done + failed.Count == 0 ? 40000 : 10000; // a Claude that just started needs a moment
                     string[] above = row.Heads.Select(h => h.Chat.Session).ToArray();
+                    bool works = false;
                     bool ok = await Task.Run(() =>
                     {
-                        if (!ChatImport.Import(c, copy, target, row.Chat, patience)) return false;
+                        works = CodeProcess.WorksIn(row.Chat.Session);
+                        if (works || !ChatImport.Import(c, copy, target, row.Chat, patience)) { works = works || CodeProcess.WorksIn(row.Chat.Session); return false; }
                         if (above.Length > 0) SubSessions.Note(target, row.Chat.Session, above);
                         return true;
                     });
+                    if (!ok && works) { if (i < all) chosen.Add(row); else busy.Add(row); continue; }
                     if (!ok) { failed.Add(row); continue; }
                     done++;
                     if (row.Heads.Any(h => h.IsShared)) under++;
@@ -315,19 +363,75 @@ namespace ClaudeProfileManager.UI
                     if (!row.Heads.Any(h => imported.Contains(h.Chat.Session))) lastImported = row; // of a family the main chat is shown
                     row.Change(new ImportChoice { Chat = row.Chat, State = ImportChoice.Kind.Shared }, target.Name);
                 }
+                foreach (ChatRow row in busy) row.Change(new ImportChoice { Chat = row.Chat, State = ImportChoice.Kind.Busy }, target.Name);
+                left += busy.Count;
+
+                // Only a start gives the sub-sessions their place. When nobody works or looks there, that is done at once.
+                if (under > 0 && await Task.Run(() => CanRestart(copy, target, justOpened, imported)))
+                {
+                    Say("Restarting " + target.Name + "\u2026", false);
+                    problem = await Task.Run(() => ProfileRunner.Restart(c, copy, target));
+                    placed = problem == null;
+                    if (!placed) problem = "Imported, but " + target.Name + " did not restart. " + problem;
+                }
             }
             catch (Win32Exception x) { Log.Write("Import: " + x); problem = "Windows could not start Claude: " + x.Message; }
             finally
             {
                 Working = false;
+                waiting = placed ? 0 : under;
+                sure = false;
                 if (problem != null) Say(problem, true);
                 else if (failed.Count > 0)
                     Say((done > 0 ? done + " imported. " : "") + "Claude did not take \u201C" + failed[0].Title + "\u201D" + (failed.Count > 1 ? " and " + (failed.Count - 1) + " more" : "")
                         + ". Its window in " + target.Name + " may say why.", true);
-                else Say(Finished(left, under), false);
+                else if (done == 0) Say(Busy(left), false);
+                else Say(Finished(left, under, placed, busy.Any(r => r.Head == null)), false);
                 Ended(problem == null && failed.Count == 0);
             }
-            if (done > 1) await Task.Run(() => ChatImport.EndUnused(copy, target, imported));
+            if (done > 1 && !placed) await Task.Run(() => ChatImport.EndUnused(copy, target, imported));
+        }
+
+        private static string Busy(int n) { return "Not imported, because Claude is working in " + (n == 1 ? "it" : "them") + " now. Try again when it has finished."; }
+
+        /// <summary>Nobody is disturbed when this profile restarts now: Claude does not work in it, and its window is not the one in front.</summary>
+        private static bool CanRestart(ProfileStore store, Profile target, bool justOpened, List<string> imported)
+        {
+            RunningClaude open = RunningClaude.Of(store, target);
+            if (open == null) return false; // closed meanwhile: the helper gives them their place
+            uint front;
+            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out front);
+            return (justOpened || front != open.Pid) && CodeProcess.AtWork(open.Folder, new ChatReader().Read(open.Folder), imported) == 0;
+        }
+
+        private async void AskRestart()
+        {
+            ProfileStore copy = store.Snapshot();
+            Profile target = to;
+            if (!sure)
+            {
+                int n = await Task.Run(() => { RunningClaude open = RunningClaude.Of(copy, target); return open == null ? 0 : CodeProcess.AtWork(open.Folder, new ChatReader().Read(open.Folder)); });
+                if (Working || target != to) return;
+                if (n > 0) { atWork = n; sure = true; Say("Claude is working in " + (n == 1 ? "a chat" : n + " chats") + " of " + target.Name + ". A restart stops it.", false); return; }
+            }
+            ClaudeInstall c = claude;
+            int waited = waiting;
+            Working = true;
+            Began();
+            string problem = null;
+            try
+            {
+                Say("Restarting " + target.Name + "\u2026", false);
+                problem = await Task.Run(() => ProfileRunner.Restart(c, copy, target));
+            }
+            finally
+            {
+                Working = false;
+                sure = false;
+                if (problem == null) { waiting = 0; Say("Done. " + Placed(waited), false); }
+                else Say(target.Name + " did not restart. " + problem, true);
+                Ended(problem == null);
+            }
         }
 
         private async void Show(ChatRow row)

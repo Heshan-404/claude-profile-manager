@@ -46,12 +46,29 @@ namespace ClaudeProfileManager.Core
             catch (UnauthorizedAccessException e) { Log.Write("Sub-sessions: " + e.Message); }
         }
 
+        /// <summary>Something waits, in whichever profile.</summary>
+        public static bool Any { get { return File.Exists(Waiting); } }
+
+        /// <summary>How many imported sub-sessions only wait for the next start of this profile, because they and their main chat are in its list.</summary>
+        public static int Ready(Profile p, List<Chat> chats)
+        {
+            if (chats == null || !Any) return 0;
+            try
+            {
+                var there = new HashSet<string>(chats.Where(c => !c.Archived).Select(c => c.Session), StringComparer.OrdinalIgnoreCase);
+                var before = new HashSet<string>(chats.Where(c => !c.Archived).SelectMany(c => c.Earlier), StringComparer.OrdinalIgnoreCase);
+                return Read().Count(w => Same(w[0], p.Id) && there.Contains(w[1]) && w.Skip(2).Any(s => there.Contains(s) || before.Contains(s)));
+            }
+            catch (IOException) { return 0; } // the next look tells
+            catch (UnauthorizedAccessException) { return 0; }
+        }
+
         /// <summary>Does what waits for this profile, when it is closed. A chat for which anything is not as expected stays as it is.</summary>
         public static void Place(ProfileStore store, Profile p, bool starting)
         {
             try
             {
-                if (!File.Exists(Waiting)) return;
+                if (!Any) return;
                 using (IDisposable turn = Alone())
                 {
                     List<string[]> all = Read(), mine = all.Where(w => Same(w[0], p.Id)).ToList();
@@ -171,7 +188,9 @@ namespace ClaudeProfileManager.Core
         private static List<string[]> Read()
         {
             if (!File.Exists(Waiting)) return new List<string[]>();
-            return File.ReadAllLines(Waiting).Select(l => l.Split('\t')).Where(w => w.Length > 2 && w[0].Length > 0 && w[0].IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && w.Skip(1).All(s => Session.IsMatch(s))).ToList();
+            string[] lines;
+            using (var r = new StreamReader(Files.Open(Waiting))) lines = r.ReadToEnd().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries); // the other program can replace it meanwhile
+            return lines.Select(l => l.Split('\t')).Where(w => w.Length > 2 && w[0].Length > 0 && w[0].IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && w.Skip(1).All(s => Session.IsMatch(s))).ToList();
         }
 
         private static void Write(List<string[]> all)

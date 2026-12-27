@@ -61,6 +61,28 @@ namespace ClaudeProfileManager.Core
             return "Still open. Claude may be asking something in its window.";
         }
 
+        /// <summary>Closes one profile and opens it again. In between, its imported sub-sessions go under their main chat. Returns null when it worked, else what went wrong.</summary>
+        public static string Restart(ClaudeInstall claude, ProfileStore store, Profile profile)
+        {
+            string waiting = WaitingUpdate(claude);
+            Log.Write("Restart " + profile.Id);
+            string problem = Close(store, profile);
+            if (problem != null) return problem;
+            if (waiting != null && RunningClaude.All().Count == 0) LetWindowsUpdate(claude.Version); // it was the last one open
+            return Open(ClaudeInstall.Find() ?? claude, store, profile, null);
+        }
+
+        private static void LetWindowsUpdate(string old)
+        {
+            var clock = Stopwatch.StartNew();
+            while (clock.Elapsed.TotalSeconds < 30)
+            {
+                ClaudeInstall c = ClaudeInstall.Find();
+                if (c != null && c.Version != old) break;
+                Thread.Sleep(400);
+            }
+        }
+
         // ---- updates --------------------------------------------------------
 
         /// <summary>
@@ -117,13 +139,7 @@ namespace ClaudeProfileManager.Core
             if (stuck.Count == 0 && waiting != null)
             {
                 say("Letting Windows finish the update…");
-                var clock = Stopwatch.StartNew();
-                while (clock.Elapsed.TotalSeconds < 30)
-                {
-                    ClaudeInstall c = ClaudeInstall.Find();
-                    if (c != null && c.Version != old) break;
-                    Thread.Sleep(400);
-                }
+                LetWindowsUpdate(old);
             }
 
             say("Opening " + Count(open.Count) + " again…");

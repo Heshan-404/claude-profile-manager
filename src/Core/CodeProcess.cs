@@ -90,11 +90,57 @@ namespace ClaudeProfileManager.Core
             return GetProcessTimes(process, out created, out a, out b, out c) ? DateTime.FromFileTimeUtc(created) : DateTime.MinValue;
         }
 
+        /// <summary>Claude is working in this chat now, in whichever profile. No other profile takes it over meanwhile.</summary>
+        public static bool WorksIn(string session)
+        {
+            return All().Any(p => !p.Idle && string.Equals(p.Session, session, StringComparison.OrdinalIgnoreCase));
+        }
+
+        /// <summary>
+        /// In how many of these chats of an open profile Claude is working, also in the background or with a timer. Claude starts a
+        /// process for every chat that was just imported. Those do not count as long as nobody has written in them.
+        /// </summary>
+        public static int AtWork(string dataFolder, List<Chat> chats, ICollection<string> imported = null)
+        {
+            List<RunningClaude.ProcessEntry> running = RunningClaude.Snapshot();
+            var timers = new HashSet<string>((chats ?? new List<Chat>()).Where(c => c.HasTimer && !c.Archived).Select(c => c.Session), StringComparer.OrdinalIgnoreCase);
+            return All().Count(p => string.Equals(p.DataFolder, dataFolder, StringComparison.OrdinalIgnoreCase)
+                && (timers.Contains(p.Session) || p.HasWork(running) || !p.Idle && !(imported != null && imported.Contains(p.Session, StringComparer.OrdinalIgnoreCase) && !p.WasUsed)))
+                + (TaskWorks(dataFolder) ? 1 : 0);
+        }
+
+        /// <summary>A task in Claude's Cowork tab has written something in the last two minutes. Such a task has no process of its own.</summary>
+        private static bool TaskWorks(string dataFolder)
+        {
+            try
+            {
+                string root = Path.Combine(dataFolder, "local-agent-mode-sessions");
+                if (!Directory.Exists(root)) return false;
+                DateTime since = DateTime.UtcNow.AddMinutes(-2);
+                return Directory.GetDirectories(root).SelectMany(a => Directory.GetDirectories(a)).SelectMany(o => new DirectoryInfo(o).GetFileSystemInfos("local_*"))
+                    .Any(x => x.LastWriteTimeUtc > since || x is DirectoryInfo && ((DirectoryInfo)x).GetFiles().Any(f => f.LastWriteTimeUtc > since));
+            }
+            catch (IOException) { return true; } // it is changing right now
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
+        /// <summary>Somebody has written in the chat since this process started.</summary>
+        public bool WasUsed
+        {
+            get
+            {
+                string file = Transcript.Find(Session);
+                return file == null || Transcript.LastMessage(file) > Started;
+            }
+        }
+
         /// <summary>Something that it started in the background, such as a test server, still runs.</summary>
-        public bool HasWork()
+        public bool HasWork() { return HasWork(RunningClaude.Snapshot()); }
+
+        private bool HasWork(List<RunningClaude.ProcessEntry> running)
         {
             // The tools that belong to every chat start together with the process. A shell that started later is somebody's work.
-            return RunningClaude.Snapshot().Any(e => e.Parent == Pid && Shells.Contains(e.File, StringComparer.OrdinalIgnoreCase)
+            return running.Any(e => e.Parent == Pid && Shells.Contains(e.File, StringComparer.OrdinalIgnoreCase)
                 && CreatedAt(e.Pid) > Started.AddSeconds(45));
         }
 

@@ -31,7 +31,7 @@ A chat of the Code tab can be in two profiles. Click **Import chats**, choose fr
 <img src="guide/import.png" width="340" alt="The list of chats, three of them ticked">
 
 - It is one chat in both profiles: new messages appear in both by themselves.
-- Sub-sessions go along with their main chat. Open the arrow in its row to leave some out.
+- Sub-sessions go along with their main chat. Open the arrow in its row to leave some out. The other profile restarts once at the end, because only then Claude shows them under their main chat. When Claude is working there, you get a button for that instead.
 - A message uses the account of the profile you send it from.
 - Write in one profile at a time.
 
